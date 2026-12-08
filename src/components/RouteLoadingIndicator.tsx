@@ -65,57 +65,6 @@ function isSameInternalLocation(nextUrl: string | URL | null | undefined): boole
   return current === next
 }
 
-function shouldScrollToTopForNavigation(nextUrl: string | URL | null | undefined): boolean {
-  if (!nextUrl) return false
-
-  let url: URL
-
-  try {
-    url = new URL(String(nextUrl), window.location.href)
-  } catch {
-    return false
-  }
-
-  if (url.origin !== window.location.origin) return false
-
-  const currentPathname = window.location.pathname
-
-  if (url.pathname !== currentPathname) {
-    return true
-  }
-
-  const currentParams = new URLSearchParams(window.location.search)
-  const nextParams = url.searchParams
-
-  return currentParams.get('page') !== nextParams.get('page')
-}
-
-function scrollToPageTop() {
-  if (window.scrollY <= 0) return
-
-  const html = document.documentElement
-  const body = document.body
-  const previousHtmlScrollBehavior = html.style.scrollBehavior
-  const previousBodyScrollBehavior = body.style.scrollBehavior
-
-  html.style.scrollBehavior = 'auto'
-  body.style.scrollBehavior = 'auto'
-
-  const jumpToTop = () => {
-    window.scrollTo(0, 0)
-    html.scrollTop = 0
-    body.scrollTop = 0
-  }
-
-  jumpToTop()
-  window.requestAnimationFrame(jumpToTop)
-
-  window.setTimeout(() => {
-    html.style.scrollBehavior = previousHtmlScrollBehavior
-    body.style.scrollBehavior = previousBodyScrollBehavior
-  }, 80)
-}
-
 export function RouteLoadingIndicator() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -137,11 +86,7 @@ export function RouteLoadingIndicator() {
     timeoutRef.current = null
   }
 
-  const start = (nextUrl?: string | URL | null) => {
-    if (shouldScrollToTopForNavigation(nextUrl)) {
-      scrollToPageTop()
-    }
-
+  const start = () => {
     clearTimers()
     loadingRef.current = true
     startedAtRef.current = Date.now()
@@ -195,7 +140,7 @@ export function RouteLoadingIndicator() {
 
     window.history.pushState = function pushStateWithLoading(...args) {
       if (!isSameInternalLocation(args[2])) {
-        start(args[2])
+        start()
       }
 
       return originalPushState.apply(this, args)
@@ -203,7 +148,7 @@ export function RouteLoadingIndicator() {
 
     window.history.replaceState = function replaceStateWithLoading(...args) {
       if (!isSameInternalLocation(args[2])) {
-        start(args[2])
+        start()
       }
 
       return originalReplaceState.apply(this, args)
@@ -215,7 +160,7 @@ export function RouteLoadingIndicator() {
 
       if (!anchor || shouldIgnoreAnchor(anchor)) return
 
-      start(anchor.href)
+      start()
     }
 
     const onClick = (event: MouseEvent) => {
