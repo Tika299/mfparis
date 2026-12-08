@@ -1,5 +1,6 @@
 import { unstable_cache } from 'next/cache'
 import { getPayload } from 'payload'
+import type { PostgresAdapter } from '@payloadcms/db-postgres'
 
 import configPromise from '@payload-config'
 
@@ -36,19 +37,82 @@ function getRelationshipID(value: unknown): RelationshipID | null {
   return null
 }
 
-function incrementCount(countMap: FacetCountMap, id: RelationshipID) {
-  const key = String(id)
-  countMap[key] = (countMap[key] ?? 0) + 1
+type FacetCountRow = {
+  facet_type: 'brand' | 'category' | 'attribute' | 'note'
+  facet_id: number
+  count: number
 }
 
-function relationshipIDs(values: unknown): RelationshipID[] {
-  if (!Array.isArray(values)) {
-    return []
+async function getFacetCounts(
+  db: PostgresAdapter,
+  categoryIDs: string[],
+): Promise<Record<FacetCountRow['facet_type'], FacetCountMap>> {
+  const scopeIDs = categoryIDs.map(Number)
+  if (scopeIDs.some((id) => !Number.isSafeInteger(id))) {
+    throw new Error('Invalid category ID in filter scope')
   }
 
-  return values
-    .map(getRelationshipID)
-    .filter((id): id is RelationshipID => id !== null)
+  // Count distinct products in PostgreSQL instead of hydrating every product
+  // and its nested relationships into Node.js on each cache miss.
+  const { rows } = await db.pool.query<FacetCountRow>(
+    `WITH scoped_products AS MATERIALIZED (
+      SELECT p.id, p.brand_id
+      FROM products p
+      WHERE p.status = 'published'
+        AND (
+          cardinality($1::integer[]) = 0
+          OR EXISTS (
+            SELECT 1 FROM products_rels scope
+            WHERE scope.parent_id = p.id
+              AND scope.path = 'categories'
+              AND scope.categories_id = ANY($1::integer[])
+          )
+        )
+    )
+    SELECT 'brand' AS facet_type, p.brand_id AS facet_id, count(*)::integer AS count
+    FROM scoped_products p
+    WHERE p.brand_id IS NOT NULL
+    GROUP BY p.brand_id
+    UNION ALL
+    SELECT 'category', r.categories_id, count(DISTINCT r.parent_id)::integer
+    FROM products_rels r
+    JOIN scoped_products p ON p.id = r.parent_id
+    WHERE r.path = 'categories' AND r.categories_id IS NOT NULL
+    GROUP BY r.categories_id
+    UNION ALL
+    SELECT 'attribute', r.attribute_values_id, count(DISTINCT r.parent_id)::integer
+    FROM products_rels r
+    JOIN scoped_products p ON p.id = r.parent_id
+    JOIN products_product_attributes pa
+      ON pa._parent_id = p.id
+      AND r.path = concat('productAttributes.', pa._order - 1, '.values')
+    WHERE r.attribute_values_id IS NOT NULL
+    GROUP BY r.attribute_values_id
+    UNION ALL
+    SELECT 'note', r.fragrance_notes_id, count(DISTINCT r.parent_id)::integer
+    FROM products_rels r
+    JOIN scoped_products p ON p.id = r.parent_id
+    WHERE r.path IN (
+      'fragranceProfile.topNotes',
+      'fragranceProfile.middleNotes',
+      'fragranceProfile.baseNotes'
+    ) AND r.fragrance_notes_id IS NOT NULL
+    GROUP BY r.fragrance_notes_id`,
+    [scopeIDs],
+  )
+
+  const counts: Record<FacetCountRow['facet_type'], FacetCountMap> = {
+    brand: {},
+    category: {},
+    attribute: {},
+    note: {},
+  }
+
+  for (const row of rows) {
+    counts[row.facet_type][String(row.facet_id)] = Number(row.count)
+  }
+
+  return counts
 }
 
 const getFilterReferenceData = unstable_cache(
@@ -141,81 +205,16 @@ export const getProductFilterOptions = unstable_cache(
     const [
       [brandsResult, categoriesResult, attributesResult,
         attributeValuesResult, fragranceNotesResult, filterGroupsResult],
-      productRelationsResult,
+      counts,
     ] = await Promise.all([
       getFilterReferenceData(),
-      payload.find({
-        collection: 'products',
-        depth: 0,
-        pagination: false,
-        overrideAccess: true,
-        where: {
-          and: [
-            { status: { equals: 'published' } },
-            ...(categoryIDs.length > 0
-              ? [{ categories: { in: categoryIDs } }]
-              : []),
-          ],
-        },
-        select: {
-          brand: true,
-          categories: true,
-          productAttributes: true,
-          fragranceProfile: true,
-        },
-      }),
+      getFacetCounts(payload.db as unknown as PostgresAdapter, categoryIDs),
     ])
 
-    const brandCounts: FacetCountMap = {}
-    const categoryCounts: FacetCountMap = {}
-    const attributeValueCounts: FacetCountMap = {}
-    const noteCounts: FacetCountMap = {}
-
-    for (const product of productRelationsResult.docs) {
-      const brandID = getRelationshipID(product.brand)
-
-      if (brandID !== null) {
-        incrementCount(brandCounts, brandID)
-      }
-
-      for (const categoryID of new Set(relationshipIDs(product.categories))) {
-        incrementCount(categoryCounts, categoryID)
-      }
-
-      if (Array.isArray(product.productAttributes)) {
-        const uniqueValueIDs = new Set<RelationshipID>()
-
-        for (const row of product.productAttributes) {
-          if (!isRecord(row)) {
-            continue
-          }
-
-          for (const valueID of relationshipIDs(row.values)) {
-            uniqueValueIDs.add(valueID)
-          }
-        }
-
-        for (const valueID of uniqueValueIDs) {
-          incrementCount(attributeValueCounts, valueID)
-        }
-      }
-
-      const fragranceProfile = isRecord(product.fragranceProfile)
-        ? product.fragranceProfile
-        : null
-
-      if (fragranceProfile) {
-        const uniqueNoteIDs = new Set<RelationshipID>([
-          ...relationshipIDs(fragranceProfile.topNotes),
-          ...relationshipIDs(fragranceProfile.middleNotes),
-          ...relationshipIDs(fragranceProfile.baseNotes),
-        ])
-
-        for (const noteID of uniqueNoteIDs) {
-          incrementCount(noteCounts, noteID)
-        }
-      }
-    }
+    const brandCounts = counts.brand
+    const categoryCounts = counts.category
+    const attributeValueCounts = counts.attribute
+    const noteCounts = counts.note
 
     const brands: FilterItem[] = brandsResult.docs
       .map((brand) => ({
@@ -337,7 +336,7 @@ export const getProductFilterOptions = unstable_cache(
       facets,
     }
   },
-  ['mfparis-product-filter-options-v9-collapsed'],
+  ['mfparis-product-filter-options-v10-sql-counts'],
   {
     revalidate: 300,
     tags: [

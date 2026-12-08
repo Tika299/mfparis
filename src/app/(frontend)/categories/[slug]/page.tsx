@@ -1101,7 +1101,14 @@ export default async function CategoryPage({
           allCategories={allCategories}
         />
         {!indexableFacet ? (
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={filterArchitecture.facetKeys.includes(SEASON_FILTER_KEY) ? (
+              <div
+                aria-hidden="true"
+                className="mb-5 h-[242px] rounded-2xl bg-white sm:h-[152px] lg:h-[90px]"
+              />
+            ) : null}
+          >
             <DeferredSeasonFacetLinks
               optionsPromise={filterOptionsPromise}
               categorySlug={slug}

@@ -154,7 +154,8 @@ export const ProductGallery = ({ images, variants = [] }: ProductGalleryProps) =
             alt={activeImageAlt}
             fill
             className="object-contain transition-all duration-500"
-            priority
+            preload={activeIndex === 0}
+            fetchPriority={activeIndex === 0 ? 'high' : undefined}
             unoptimized={shouldBypassNextImage(activeImageUrl)}
             sizes="(max-width: 768px) 100vw, 700px"
           />
