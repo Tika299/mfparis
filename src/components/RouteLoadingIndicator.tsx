@@ -186,10 +186,10 @@ export function RouteLoadingIndicator() {
     <div
       aria-label="Đang tải trang"
       role="progressbar"
-      className="pointer-events-none fixed inset-x-0 top-0 z-[2147483646] h-[3px]"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[2147483646] h-[5px] border-b border-white/60 bg-neutral-950/80 shadow-[0_2px_8px_rgba(0,0,0,0.35)] md:h-[7px]"
     >
       <div
-        className="h-full origin-left rounded-r-full bg-primary transition-transform duration-150 ease-out motion-reduce:transition-none"
+        className="h-full origin-left rounded-r-full bg-amber-300 shadow-[0_0_10px_2px_rgba(252,211,77,0.8)] transition-transform duration-150 ease-out motion-reduce:transition-none"
         style={{ transform: `scaleX(${progress / 100})` }}
       />
     </div>
