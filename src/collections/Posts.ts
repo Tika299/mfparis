@@ -292,7 +292,7 @@ export const Posts: CollectionConfig = {
       name: 'content',
       label: 'Nội dung bài viết',
       description:
-        'Nội dung bài viết luu dang HTML, co the soan truc quan hoac chinh ma HTML.',
+        'Soạn nội dung hoặc mở tab HTML để chỉnh CSS trực tiếp trên thẻ bằng thuộc tính style, ví dụ: <div style="padding: 16px; border: 1px solid #ddd">. CSS không an toàn sẽ bị loại bỏ khi hiển thị.',
     }),
     {
       name: 'faq',

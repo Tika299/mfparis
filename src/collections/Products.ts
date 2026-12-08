@@ -773,7 +773,7 @@ export const Products: CollectionConfig = {
               name: 'description',
               label: 'Mo ta san pham',
               description:
-                'Nội dung chi tiet san pham luu dang HTML. Co the soan truc quan, dan noi dung tu WordPress hoac chinh ma HTML.',
+                'Soạn nội dung hoặc mở tab HTML để chỉnh CSS trực tiếp trên thẻ bằng thuộc tính style, ví dụ: <div style="padding: 16px; border: 1px solid #ddd">. CSS không an toàn sẽ bị loại bỏ khi hiển thị.',
             }),
           ],
         },
