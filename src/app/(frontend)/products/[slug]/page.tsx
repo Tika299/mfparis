@@ -1149,6 +1149,7 @@ const getSameBrandProducts = unstable_cache(
       collection: 'products',
       depth: 1,
       limit: Math.max(limit * 4, 24),
+      pagination: false,
       overrideAccess: true,
       sort: '-createdAt',
       where: buildSameBrandProductsWhere(
@@ -1198,6 +1199,7 @@ const getCategoryRelatedProducts = unstable_cache(
       collection: 'products',
       depth: 1,
       limit: Math.max(limit * 6, 36),
+      pagination: false,
       overrideAccess: true,
       sort: '-createdAt',
       where: buildCategoryRelatedProductsWhere(
