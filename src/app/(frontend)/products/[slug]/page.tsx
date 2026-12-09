@@ -25,7 +25,6 @@ import { cache } from 'react'
 
 import { ProductGallery } from '@/components/ProductGallery'
 import { ProductPurchase } from '@/components/ProductPurchase'
-import type { ProductCardProduct } from '@/components/ProductCard'
 import {
   ProductQuickNav,
   ProductRichTextContent,
@@ -1042,9 +1041,10 @@ const relatedProductSelect = {
   displayLocation: true,
 } as const
 
-function toRelatedProductCard(product: Product): ProductCardProduct {
+function toCachedRelatedProduct(product: Product): Product {
   return {
     id: product.id,
+    seoStatus: product.seoStatus,
     title: product.title,
     slug: product.slug,
     sku: product.sku,
@@ -1057,6 +1057,7 @@ function toRelatedProductCard(product: Product): ProductCardProduct {
     productType: product.productType,
     variants: product.variants,
     createdAt: product.createdAt,
+    updatedAt: product.updatedAt,
     displayLocation: product.displayLocation,
   }
 }
@@ -1149,9 +1150,9 @@ const getSameBrandProducts = unstable_cache(
       sourcePrice,
       'same-brand',
       limit,
-    )
+    ).map(toCachedRelatedProduct)
   },
-  ['mfparis-same-brand-products-v1'],
+  ['mfparis-same-brand-products-v2'],
   {
     revalidate: PRODUCT_REVALIDATE_SECONDS,
     tags: [
@@ -1209,9 +1210,9 @@ const getCategoryRelatedProducts = unstable_cache(
       sourcePrice,
       'category-related',
       limit,
-    )
+    ).map(toCachedRelatedProduct)
   },
-  ['mfparis-category-related-products-v1'],
+  ['mfparis-category-related-products-v2'],
   {
     revalidate: PRODUCT_REVALIDATE_SECONDS,
     tags: [
@@ -1306,6 +1307,7 @@ async function loadCategoryRelatedProducts(
 async function loadProductRecommendationGroups(
   product: Product,
   limit: number,
+  productTimer: ReturnType<typeof createProductRenderTimer>,
 ): Promise<{
   sameBrandProducts: Product[]
   relatedProducts: Product[]
@@ -1320,26 +1322,32 @@ async function loadProductRecommendationGroups(
   // The other-brand query excludes every same-brand candidate already, so it
   // can run alongside the same-brand query instead of waiting for its IDs.
   const [sameBrandProducts, relatedWithoutSameBrand] = await Promise.all([
-    loadSameBrandRelatedProducts(product, limit),
-    getCategoryRelatedProducts(
-      product.id,
-      brandID,
-      categoryIDsCsv,
-      getProductAttributeSignaturesCsv(product),
-      getProductRelevancePrice(product),
-      '',
-      true,
-      limit,
+    productTimer.measure('sameBrandRecommendations', () =>
+      loadSameBrandRelatedProducts(product, limit),
+    ),
+    productTimer.measure('otherBrandRecommendations', () =>
+      getCategoryRelatedProducts(
+        product.id,
+        brandID,
+        categoryIDsCsv,
+        getProductAttributeSignaturesCsv(product),
+        getProductRelevancePrice(product),
+        '',
+        true,
+        limit,
+      ),
     ),
   ])
 
-  const relatedProducts =
-    await loadCategoryRelatedProducts(
+  const relatedProducts = await productTimer.measure(
+    'fallbackRecommendations',
+    () => loadCategoryRelatedProducts(
       product,
       sameBrandProducts,
       relatedWithoutSameBrand,
       limit,
-    )
+    ),
+  )
 
   return {
     sameBrandProducts,
@@ -2125,6 +2133,7 @@ export default async function ProductPage({
       () => loadProductRecommendationGroups(
         product,
         relatedProductsLimit,
+        productTimer,
       ),
     ),
     productTimer.measure('reviews', () => getApprovedReviews(product.id)),
@@ -2136,8 +2145,6 @@ export default async function ProductPage({
     recommendationGroups.sameBrandProducts
   const otherRelatedProducts =
     recommendationGroups.relatedProducts
-  const sameBrandCardProducts = sameBrandRelatedProducts.map(toRelatedProductCard)
-  const otherCardProducts = otherRelatedProducts.map(toRelatedProductCard)
   const relatedProducts =
     recommendationGroups.schemaProducts
 
@@ -3303,7 +3310,7 @@ export default async function ProductPage({
           </div>
 
           <RelatedProducts
-            products={sameBrandCardProducts}
+            products={sameBrandRelatedProducts}
             headingId="same-brand-products-heading"
             eyebrow="Cùng thương hiệu"
             title="Sản phẩm cùng thương hiệu"
@@ -3312,7 +3319,7 @@ export default async function ProductPage({
           />
 
           <RelatedProducts
-            products={otherCardProducts}
+            products={otherRelatedProducts}
             headingId="related-products-heading"
             eyebrow={
               seoStatus === 'discontinued_keep_page'
