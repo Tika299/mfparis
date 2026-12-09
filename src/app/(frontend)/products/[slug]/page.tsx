@@ -1715,6 +1715,7 @@ const getApprovedReviews = cache(
           },
           sort: '-createdAt',
           limit: APPROVED_REVIEWS_LIMIT,
+          pagination: false,
           depth: 1,
           overrideAccess: false,
           select: {
@@ -1737,7 +1738,7 @@ const getApprovedReviews = cache(
           )
       },
       [
-        'mfparis-approved-reviews-v2',
+        'mfparis-approved-reviews-v3',
         String(productID),
       ],
       {
