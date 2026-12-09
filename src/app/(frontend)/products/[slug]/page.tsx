@@ -524,9 +524,14 @@ const getProductBySlug = cache(
   async (slug: string): Promise<Product | null> => {
     const cachedQuery = unstable_cache(
       async (): Promise<Product | null> => {
+        const shouldLogQueryPerf =
+          process.env.DEBUG_PRODUCT_PERF === 'true' &&
+          process.env.DEBUG_PRODUCT_PERF_SLUG === slug
+        const startedAt = shouldLogQueryPerf ? performance.now() : 0
         const payload = await getPayload({
           config: configPromise,
         })
+        const payloadReadyAt = shouldLogQueryPerf ? performance.now() : 0
 
         const result = await payload.find({
           collection: 'products',
@@ -549,6 +554,17 @@ const getProductBySlug = cache(
             ],
           },
         })
+
+        if (shouldLogQueryPerf) {
+          const finishedAt = performance.now()
+          console.info('[PRODUCT QUERY PERF]', JSON.stringify({
+            slug,
+            payloadInitMs: Math.round(payloadReadyAt - startedAt),
+            payloadFindMs: Math.round(finishedAt - payloadReadyAt),
+            totalMs: Math.round(finishedAt - startedAt),
+            found: result.docs.length > 0,
+          }))
+        }
 
         return result.docs[0] ?? null
       },
