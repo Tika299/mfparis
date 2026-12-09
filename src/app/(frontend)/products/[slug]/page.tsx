@@ -20,7 +20,7 @@ import {
   permanentRedirect,
   RedirectType,
 } from 'next/navigation'
-import { getPayload } from 'payload'
+import { getPayload, type Payload } from 'payload'
 import { cache } from 'react'
 
 import { ProductGallery } from '@/components/ProductGallery'
@@ -1026,13 +1026,32 @@ function getRelatedProductScore(
   return score
 }
 
-const relatedProductSelect = {
+const relatedCandidateSelect = {
+  id: true,
+  title: true,
+  slug: true,
+  seoStatus: true,
+  brand: true,
+  price: true,
+  averageRating: true,
+  categories: true,
+  productAttributes: true,
+  createdAt: true,
+  updatedAt: true,
+  productType: true,
+  variants: {
+    basePrice: true,
+    salePrice: true,
+    stock: true,
+    isActive: true,
+  },
+} as const
+
+const relatedProductCardSelect = {
   id: true,
   title: true,
   slug: true,
   sku: true,
-  gtin: true,
-  mpn: true,
   brand: true,
   price: true,
   images: true,
@@ -1040,8 +1059,6 @@ const relatedProductSelect = {
   reviewCount: true,
   status: true,
   seoStatus: true,
-  categories: true,
-  productAttributes: true,
   createdAt: true,
   updatedAt: true,
   productType: true,
@@ -1058,6 +1075,36 @@ const relatedProductSelect = {
   },
   displayLocation: true,
 } as const
+
+async function loadRankedRelatedProducts(
+  payload: Payload,
+  rankedCandidates: Product[],
+): Promise<Product[]> {
+  if (rankedCandidates.length === 0) {
+    return []
+  }
+
+  const rankedIDs = rankedCandidates.map((candidate) => candidate.id)
+  const result = await payload.find({
+    collection: 'products',
+    depth: 1,
+    limit: rankedIDs.length,
+    pagination: false,
+    overrideAccess: true,
+    where: {
+      id: { in: rankedIDs },
+    },
+    select: relatedProductCardSelect,
+  })
+  const productsByID = new Map(
+    result.docs.map((product) => [String(product.id), product]),
+  )
+
+  return rankedIDs
+    .map((id) => productsByID.get(String(id)))
+    .filter((product): product is Product => product !== undefined)
+    .map(toCachedRelatedProduct)
+}
 
 function toCachedRelatedProduct(product: Product): Product {
   return {
@@ -1154,7 +1201,7 @@ const getSameBrandProducts = unstable_cache(
     const queryStartedAt = shouldLogQueryPerf ? performance.now() : 0
     const result = await payload.find({
       collection: 'products',
-      depth: 1,
+      depth: 0,
       limit: Math.max(limit * 4, 24),
       pagination: false,
       overrideAccess: true,
@@ -1163,11 +1210,11 @@ const getSameBrandProducts = unstable_cache(
         productID,
         brandID,
       ),
-      select: relatedProductSelect,
+      select: relatedCandidateSelect,
     })
     const queryFinishedAt = shouldLogQueryPerf ? performance.now() : 0
 
-    const products = sortRelatedCandidates(
+    const rankedCandidates = sortRelatedCandidates(
       result.docs,
       brandID,
       categoryIDsCsv,
@@ -1175,7 +1222,9 @@ const getSameBrandProducts = unstable_cache(
       sourcePrice,
       'same-brand',
       limit,
-    ).map(toCachedRelatedProduct)
+    )
+    const rankFinishedAt = shouldLogQueryPerf ? performance.now() : 0
+    const products = await loadRankedRelatedProducts(payload, rankedCandidates)
 
     if (shouldLogQueryPerf) {
       console.info('[PRODUCT RECOMMENDATION QUERY PERF]', JSON.stringify({
@@ -1183,13 +1232,14 @@ const getSameBrandProducts = unstable_cache(
         group: 'same-brand',
         candidates: result.docs.length,
         payloadFindMs: Math.round(queryFinishedAt - queryStartedAt),
-        rankMs: Math.round(performance.now() - queryFinishedAt),
+        rankMs: Math.round(rankFinishedAt - queryFinishedAt),
+        hydrateMs: Math.round(performance.now() - rankFinishedAt),
       }))
     }
 
     return products
   },
-  ['mfparis-same-brand-products-v2'],
+  ['mfparis-same-brand-products-v3'],
   {
     revalidate: RECOMMENDATION_REVALIDATE_SECONDS,
     tags: [
@@ -1222,7 +1272,7 @@ const getCategoryRelatedProducts = unstable_cache(
     const queryStartedAt = shouldLogQueryPerf ? performance.now() : 0
     const result = await payload.find({
       collection: 'products',
-      depth: 1,
+      depth: 0,
       limit: Math.max(limit * 6, 36),
       pagination: false,
       overrideAccess: true,
@@ -1233,7 +1283,7 @@ const getCategoryRelatedProducts = unstable_cache(
         categoryIDsCsv,
         excludeSameBrand,
       ),
-      select: relatedProductSelect,
+      select: relatedCandidateSelect,
     })
     const queryFinishedAt = shouldLogQueryPerf ? performance.now() : 0
 
@@ -1244,7 +1294,7 @@ const getCategoryRelatedProducts = unstable_cache(
         .filter(Boolean),
     )
 
-    const products = sortRelatedCandidates(
+    const rankedCandidates = sortRelatedCandidates(
       result.docs.filter(
         (candidate) => !excludedIDSet.has(String(candidate.id)),
       ),
@@ -1254,7 +1304,9 @@ const getCategoryRelatedProducts = unstable_cache(
       sourcePrice,
       'category-related',
       limit,
-    ).map(toCachedRelatedProduct)
+    )
+    const rankFinishedAt = shouldLogQueryPerf ? performance.now() : 0
+    const products = await loadRankedRelatedProducts(payload, rankedCandidates)
 
     if (shouldLogQueryPerf) {
       console.info('[PRODUCT RECOMMENDATION QUERY PERF]', JSON.stringify({
@@ -1262,13 +1314,14 @@ const getCategoryRelatedProducts = unstable_cache(
         group: excludeSameBrand ? 'other-brand' : 'category-fallback',
         candidates: result.docs.length,
         payloadFindMs: Math.round(queryFinishedAt - queryStartedAt),
-        rankMs: Math.round(performance.now() - queryFinishedAt),
+        rankMs: Math.round(rankFinishedAt - queryFinishedAt),
+        hydrateMs: Math.round(performance.now() - rankFinishedAt),
       }))
     }
 
     return products
   },
-  ['mfparis-category-related-products-v2'],
+  ['mfparis-category-related-products-v3'],
   {
     revalidate: RECOMMENDATION_REVALIDATE_SECONDS,
     tags: [
