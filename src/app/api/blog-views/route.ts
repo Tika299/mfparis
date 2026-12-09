@@ -3,16 +3,16 @@ import { getPayload } from 'payload'
 
 import configPromise from '@payload-config'
 
-function normalizePostId(value: unknown): string | number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value
-  }
+function normalizePostId(value: unknown): number | null {
+  const id = typeof value === 'number'
+    ? value
+    : typeof value === 'string' && /^[1-9]\d*$/.test(value.trim())
+      ? Number(value.trim())
+      : NaN
 
-  if (typeof value === 'string' && value.trim()) {
-    return value.trim()
-  }
-
-  return null
+  return Number.isSafeInteger(id) && id > 0 && id <= 2147483647
+    ? id
+    : null
 }
 
 export async function POST(request: Request) {
@@ -30,31 +30,24 @@ export async function POST(request: Request) {
     config: configPromise,
   })
 
-  const post = await payload.findByID({
-    collection: 'posts',
-    depth: 0,
-    id: postId,
-    overrideAccess: true,
-  })
+  // A view only changes one counter. Payload update would rewrite the entire
+  // post (including its HTML) and can conflict with another concurrent view.
+  const result = await payload.db.pool.query<{ view_count: string }>(
+    `UPDATE posts
+     SET view_count = GREATEST(COALESCE(view_count, 0), 0) + 1
+     WHERE id = $1 AND status = 'published'
+     RETURNING view_count`,
+    [postId],
+  )
 
-  if ((post as any).status !== 'published') {
+  if (result.rowCount === 0) {
     return NextResponse.json(
       { error: 'Post not found' },
       { status: 404 },
     )
   }
 
-  const viewCount =
-    Math.max(0, Number((post as any).viewCount) || 0) + 1
-
-  await payload.update({
-    collection: 'posts',
-    data: {
-      viewCount,
-    } as any,
-    id: postId,
-    overrideAccess: true,
-  })
+  const viewCount = Number(result.rows[0].view_count)
 
   return NextResponse.json({ viewCount })
 }

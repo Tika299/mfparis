@@ -44,6 +44,7 @@ import {
 } from '@/components/product/ProductReviews'
 import { applyInternalLinksForRender } from '@/lib/internal-links/applyInternalLinks'
 import { getInternalLinkingConfig } from '@/lib/internal-links/getInternalLinkingConfig'
+import { createProductRenderTimer } from '@/lib/performance/productRenderTimer'
 import {
   getMetadataTitle,
   getSeoCanonical,
@@ -2049,7 +2050,9 @@ export default async function ProductPage({
     notFound()
   }
 
+  const productTimer = createProductRenderTimer(slug)
   const product = await getProductBySlug(slug)
+  const productQueryMs = productTimer.elapsedMs()
 
   if (!product) {
     notFound()
@@ -2080,26 +2083,33 @@ export default async function ProductPage({
 
   const internalLinkingConfig = getInternalLinkingConfig(product)
 
-  const payload = await getPayload({ config: configPromise })
   const canonicalUrl = getProductCanonicalUrl(product.slug)
-  const linkedProductDescription = await applyInternalLinksForRender({
-    html: product.description,
-    currentUrl: canonicalUrl,
-    scope: 'products',
-    payload,
-    ...internalLinkingConfig,
-  })
-
   const [
+    linkedProductDescription,
     recommendationGroups,
     approvedReviews,
   ] = await Promise.all([
-    loadProductRecommendationGroups(
-      product,
-      relatedProductsLimit,
+    productTimer.measure('internalLinks', async () => {
+      const payload = await getPayload({ config: configPromise })
+      return applyInternalLinksForRender({
+        html: product.description,
+        currentUrl: canonicalUrl,
+        scope: 'products',
+        payload,
+        ...internalLinkingConfig,
+      })
+    }),
+    productTimer.measure(
+      'recommendations',
+      () => loadProductRecommendationGroups(
+        product,
+        relatedProductsLimit,
+      ),
     ),
-    getApprovedReviews(product.id),
+    productTimer.measure('reviews', () => getApprovedReviews(product.id)),
   ])
+
+  productTimer.log(productQueryMs)
 
   const sameBrandRelatedProducts =
     recommendationGroups.sameBrandProducts
