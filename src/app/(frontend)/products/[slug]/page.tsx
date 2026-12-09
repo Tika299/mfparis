@@ -25,6 +25,7 @@ import { cache } from 'react'
 
 import { ProductGallery } from '@/components/ProductGallery'
 import { ProductPurchase } from '@/components/ProductPurchase'
+import type { ProductCardProduct } from '@/components/ProductCard'
 import {
   ProductQuickNav,
   ProductRichTextContent,
@@ -1041,6 +1042,25 @@ const relatedProductSelect = {
   displayLocation: true,
 } as const
 
+function toRelatedProductCard(product: Product): ProductCardProduct {
+  return {
+    id: product.id,
+    title: product.title,
+    slug: product.slug,
+    sku: product.sku,
+    brand: product.brand,
+    price: product.price,
+    images: product.images?.slice(0, 1),
+    averageRating: product.averageRating,
+    reviewCount: product.reviewCount,
+    status: product.status,
+    productType: product.productType,
+    variants: product.variants,
+    createdAt: product.createdAt,
+    displayLocation: product.displayLocation,
+  }
+}
+
 const sortRelatedCandidates = (
   candidates: Product[],
   brandID: RelationshipID | null,
@@ -1236,6 +1256,7 @@ async function loadSameBrandRelatedProducts(
 async function loadCategoryRelatedProducts(
   product: Product,
   excludedProducts: Product[],
+  relatedWithoutSameBrand: Product[],
   limit: number,
 ): Promise<Product[]> {
   const brandID = getRelationshipID(
@@ -1249,23 +1270,6 @@ async function loadCategoryRelatedProducts(
       left.localeCompare(right),
     )
     .join(',')
-  const excludedIDsCsv = excludedProducts
-    .map((excludedProduct) => String(excludedProduct.id))
-    .sort((left, right) => left.localeCompare(right))
-    .join(',')
-
-  const relatedWithoutSameBrand =
-    await getCategoryRelatedProducts(
-      product.id,
-      brandID,
-      categoryIDsCsv,
-      getProductAttributeSignaturesCsv(product),
-      getProductRelevancePrice(product),
-      excludedIDsCsv,
-      true,
-      limit,
-    )
-
   if (
     relatedWithoutSameBrand.length >= limit ||
     brandID === null
@@ -1307,16 +1311,33 @@ async function loadProductRecommendationGroups(
   relatedProducts: Product[]
   schemaProducts: Product[]
 }> {
-  const sameBrandProducts =
-    await loadSameBrandRelatedProducts(
-      product,
+  const brandID = getRelationshipID(product.brand)
+  const categoryIDsCsv = getProductCategoryIDs(product)
+    .map(String)
+    .sort((left, right) => left.localeCompare(right))
+    .join(',')
+
+  // The other-brand query excludes every same-brand candidate already, so it
+  // can run alongside the same-brand query instead of waiting for its IDs.
+  const [sameBrandProducts, relatedWithoutSameBrand] = await Promise.all([
+    loadSameBrandRelatedProducts(product, limit),
+    getCategoryRelatedProducts(
+      product.id,
+      brandID,
+      categoryIDsCsv,
+      getProductAttributeSignaturesCsv(product),
+      getProductRelevancePrice(product),
+      '',
+      true,
       limit,
-    )
+    ),
+  ])
 
   const relatedProducts =
     await loadCategoryRelatedProducts(
       product,
       sameBrandProducts,
+      relatedWithoutSameBrand,
       limit,
     )
 
@@ -2115,6 +2136,8 @@ export default async function ProductPage({
     recommendationGroups.sameBrandProducts
   const otherRelatedProducts =
     recommendationGroups.relatedProducts
+  const sameBrandCardProducts = sameBrandRelatedProducts.map(toRelatedProductCard)
+  const otherCardProducts = otherRelatedProducts.map(toRelatedProductCard)
   const relatedProducts =
     recommendationGroups.schemaProducts
 
@@ -3280,7 +3303,7 @@ export default async function ProductPage({
           </div>
 
           <RelatedProducts
-            products={sameBrandRelatedProducts}
+            products={sameBrandCardProducts}
             headingId="same-brand-products-heading"
             eyebrow="Cùng thương hiệu"
             title="Sản phẩm cùng thương hiệu"
@@ -3289,7 +3312,7 @@ export default async function ProductPage({
           />
 
           <RelatedProducts
-            products={otherRelatedProducts}
+            products={otherCardProducts}
             headingId="related-products-heading"
             eyebrow={
               seoStatus === 'discontinued_keep_page'

@@ -8,11 +8,11 @@ import {
   CarouselNext,
   CarouselPrevious,
 } from '@/components/ui/carousel'
-import { ProductCard } from '@/components/ProductCard'
+import { ProductCard, type ProductCardProduct } from '@/components/ProductCard'
 import Autoplay from 'embla-carousel-autoplay'
 
 type RelatedProductsProps = {
-  products: any[]
+  products: ProductCardProduct[]
   headingId?: string
   eyebrow?: string
   title?: string
