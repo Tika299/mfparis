@@ -168,6 +168,7 @@ export const MobileMenu = ({
                         <div className="space-y-1">
                             <Link
                                 href="/categories"
+                                prefetch={false}
                                 onClick={closeMenu}
                                 className="flex items-center justify-between rounded-xl px-4 py-3 text-sm font-semibold text-[#202020] transition-colors hover:bg-red-50 hover:text-[#ad0509]"
                             >
@@ -181,6 +182,7 @@ export const MobileMenu = ({
                                 <Link
                                     key={item.id}
                                     href={item.link}
+                                    prefetch={false}
                                     onClick={closeMenu}
                                     className="flex items-center justify-between rounded-xl px-4 py-3 text-sm font-semibold text-[#202020] transition-colors hover:bg-red-50 hover:text-[#ad0509]"
                                 >
@@ -225,6 +227,7 @@ export const MobileMenu = ({
                             {/* WISHLIST */}
                             <Link
                                 href="/wishlist"
+                                prefetch={false}
                                 onClick={closeMenu}
                                 className="group relative flex min-h-[68px] flex-col items-center justify-center rounded-2xl bg-[#f7f7f7] py-3 text-xs font-semibold text-[#555555]"
                             >
@@ -259,6 +262,7 @@ export const MobileMenu = ({
                             {/* CART */}
                             <Link
                                 href="/cart"
+                                prefetch={false}
                                 onClick={closeMenu}
                                 className="relative flex min-h-[68px] flex-col items-center justify-center rounded-2xl bg-[#f7f7f7] py-3 text-xs font-semibold text-[#555555]"
                             >

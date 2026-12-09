@@ -269,6 +269,7 @@ export const Header = async () => {
               {/* CART */}
               <Link
                 href="/cart"
+                prefetch={false}
                 className="group flex items-center gap-2 text-[#252525]"
                 aria-label="Giỏ hàng"
               >
@@ -344,6 +345,7 @@ export const Header = async () => {
 
             <Link
               href="/cart"
+              prefetch={false}
               className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f7f7] text-[#303030]"
               aria-label="Giỏ hàng"
             >

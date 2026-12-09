@@ -8,6 +8,7 @@ import { htmlToPlainText } from '@/lib/html/contentHtml'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+const PRODUCTS_PER_BATCH = 100
 
 const GOOGLE_PRODUCT_CATEGORY =
     'Health & Beauty > Personal Care > Cosmetics > Perfume & Cologne'
@@ -328,22 +329,65 @@ export async function GET(): Promise<NextResponse> {
         config: configPromise,
     })
 
-    const result = await payload.find({
-        collection: 'products',
-        depth: 2,
-        limit: 10000,
-        pagination: false,
-        overrideAccess: true,
-        where: {
-            status: {
-                equals: 'published',
-            },
-        },
-    })
+    const itemXml: string[] = []
+    let page = 1
+    let hasNextPage = true
 
-    const items = result.docs
-        .filter(shouldIncludeProduct)
-        .flatMap(productToFeedItems)
+    while (hasNextPage) {
+        const result = await payload.find({
+            collection: 'products',
+            depth: 1,
+            limit: PRODUCTS_PER_BATCH,
+            page,
+            sort: 'id',
+            overrideAccess: true,
+            where: {
+                status: {
+                    equals: 'published',
+                },
+            },
+            select: {
+                id: true,
+                title: true,
+                sku: true,
+                slug: true,
+                status: true,
+                seoStatus: true,
+                brand: true,
+                productType: true,
+                price: {
+                    basePrice: true,
+                    salePrice: true,
+                    stock: true,
+                },
+                images: { image: true },
+                shortDescription: true,
+                description: true,
+                seoDescription: true,
+                variants: {
+                    name: true,
+                    sku: true,
+                    optionValues: true,
+                    basePrice: true,
+                    salePrice: true,
+                    stock: true,
+                    image: true,
+                    isActive: true,
+                },
+            },
+        })
+
+        for (const product of result.docs) {
+            if (shouldIncludeProduct(product as Product)) {
+                for (const item of productToFeedItems(product as Product)) {
+                    itemXml.push(renderItem(item))
+                }
+            }
+        }
+
+        hasNextPage = result.hasNextPage
+        page += 1
+    }
 
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
@@ -351,7 +395,7 @@ export async function GET(): Promise<NextResponse> {
     <title>MF Paris Product Feed</title>
     <link>${escapeXml(SITE_ORIGIN)}</link>
     <description>Google Merchant Center feed for MF Paris</description>
-    ${items.map(renderItem).join('')}
+    ${itemXml.join('')}
   </channel>
 </rss>`
 

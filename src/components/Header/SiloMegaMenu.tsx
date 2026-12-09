@@ -39,6 +39,7 @@ export function SiloMegaMenu({ navItems }: SiloMegaMenuProps) {
             <Link
               key={item.id}
               href={item.link}
+              prefetch={false}
               className={
                 isOffer
                   ? 'group flex items-center gap-2 whitespace-nowrap text-[12.5px] font-semibold text-[#c31920] transition-opacity hover:opacity-70'
@@ -66,6 +67,7 @@ export function SiloMegaMenu({ navItems }: SiloMegaMenuProps) {
           >
             <Link
               href={item.link}
+              prefetch={false}
               className="flex items-center gap-1.5 whitespace-nowrap text-[12.5px] font-medium text-[#202020] transition-colors hover:text-[#ad0509]"
             >
               <span>{item.label}</span>
@@ -94,6 +96,7 @@ export function SiloMegaMenu({ navItems }: SiloMegaMenuProps) {
                         <li key={link.id}>
                           <Link
                             href={link.link}
+                            prefetch={false}
                             className="block rounded px-2 py-1.5 text-[13px] font-medium text-[#333333] transition-colors hover:bg-red-50 hover:text-[#ad0509]"
                           >
                             {link.label}

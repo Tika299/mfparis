@@ -25,6 +25,7 @@ export function WishlistButton({
         return (
             <Link
                 href="/wishlist"
+                prefetch={false}
                 className="group flex items-center gap-2 text-[#252525]"
                 aria-label={
                     hasWishlistItems
@@ -68,6 +69,7 @@ export function WishlistButton({
     return (
         <Link
             href="/wishlist"
+            prefetch={false}
             className="group relative flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f7f7] text-[#303030]"
             aria-label={
                 hasWishlistItems
