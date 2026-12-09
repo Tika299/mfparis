@@ -522,6 +522,39 @@ function getSchemaAvailability(
   return 'InStock'
 }
 
+const productDetailSelect = {
+  id: true,
+  title: true,
+  slug: true,
+  sku: true,
+  gtin: true,
+  mpn: true,
+  brand: true,
+  categories: true,
+  productType: true,
+  price: true,
+  images: true,
+  shortDescription: true,
+  specifications: true,
+  productAttributes: true,
+  fragranceProfile: true,
+  variants: true,
+  description: true,
+  seoTitle: true,
+  seoDescription: true,
+  faq: true,
+  seo: true,
+  seoStatus: true,
+  relatedProduct: true,
+  status: true,
+  displayLocation: true,
+  averageRating: true,
+  reviewCount: true,
+  internalLinking: true,
+  createdAt: true,
+  updatedAt: true,
+} as const
+
 const getProductBySlug = cache(
   async (slug: string): Promise<Product | null> => {
     const cachedQuery = unstable_cache(
@@ -541,6 +574,7 @@ const getProductBySlug = cache(
           limit: 1,
           pagination: false,
           overrideAccess: true,
+          select: productDetailSelect,
           where: {
             and: [
               {
@@ -571,7 +605,7 @@ const getProductBySlug = cache(
         return result.docs[0] ?? null
       },
       [
-        'mfparis-product-detail-v3',
+        'mfparis-product-detail-v4',
         slug,
       ],
       {
