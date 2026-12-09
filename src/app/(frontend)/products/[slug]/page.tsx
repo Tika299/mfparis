@@ -59,6 +59,8 @@ export const dynamicParams = true
 
 const PRODUCT_ROUTE_PREFIX = '/products'
 const PRODUCT_REVALIDATE_SECONDS = 300
+// Recommendation cards are refreshed by the product, brand, and category tags.
+const RECOMMENDATION_REVALIDATE_SECONDS = 3600
 const DEFAULT_RELATED_PRODUCTS_LIMIT = 10
 const DISCONTINUED_RELATED_PRODUCTS_LIMIT = 4
 const MAX_REDIRECT_HOPS = 5
@@ -1135,16 +1137,21 @@ const sortRelatedCandidates = (
 const getSameBrandProducts = unstable_cache(
   async (
     productID: RelationshipID,
+    productSlug: string,
     brandID: RelationshipID,
     categoryIDsCsv: string,
     sourceAttributeSignaturesCsv: string,
     sourcePrice: number | null,
     limit: number,
   ): Promise<Product[]> => {
+    const shouldLogQueryPerf =
+      process.env.DEBUG_PRODUCT_PERF === 'true' &&
+      process.env.DEBUG_PRODUCT_PERF_SLUG === productSlug
     const payload = await getPayload({
       config: configPromise,
     })
 
+    const queryStartedAt = shouldLogQueryPerf ? performance.now() : 0
     const result = await payload.find({
       collection: 'products',
       depth: 1,
@@ -1158,8 +1165,9 @@ const getSameBrandProducts = unstable_cache(
       ),
       select: relatedProductSelect,
     })
+    const queryFinishedAt = shouldLogQueryPerf ? performance.now() : 0
 
-    return sortRelatedCandidates(
+    const products = sortRelatedCandidates(
       result.docs,
       brandID,
       categoryIDsCsv,
@@ -1168,10 +1176,22 @@ const getSameBrandProducts = unstable_cache(
       'same-brand',
       limit,
     ).map(toCachedRelatedProduct)
+
+    if (shouldLogQueryPerf) {
+      console.info('[PRODUCT RECOMMENDATION QUERY PERF]', JSON.stringify({
+        slug: productSlug,
+        group: 'same-brand',
+        candidates: result.docs.length,
+        payloadFindMs: Math.round(queryFinishedAt - queryStartedAt),
+        rankMs: Math.round(performance.now() - queryFinishedAt),
+      }))
+    }
+
+    return products
   },
   ['mfparis-same-brand-products-v2'],
   {
-    revalidate: PRODUCT_REVALIDATE_SECONDS,
+    revalidate: RECOMMENDATION_REVALIDATE_SECONDS,
     tags: [
       PRODUCTS_CACHE_TAG,
       BRANDS_CACHE_TAG,
@@ -1183,6 +1203,7 @@ const getSameBrandProducts = unstable_cache(
 const getCategoryRelatedProducts = unstable_cache(
   async (
     productID: RelationshipID,
+    productSlug: string,
     brandID: RelationshipID | null,
     categoryIDsCsv: string,
     sourceAttributeSignaturesCsv: string,
@@ -1191,10 +1212,14 @@ const getCategoryRelatedProducts = unstable_cache(
     excludeSameBrand: boolean,
     limit: number,
   ): Promise<Product[]> => {
+    const shouldLogQueryPerf =
+      process.env.DEBUG_PRODUCT_PERF === 'true' &&
+      process.env.DEBUG_PRODUCT_PERF_SLUG === productSlug
     const payload = await getPayload({
       config: configPromise,
     })
 
+    const queryStartedAt = shouldLogQueryPerf ? performance.now() : 0
     const result = await payload.find({
       collection: 'products',
       depth: 1,
@@ -1210,6 +1235,7 @@ const getCategoryRelatedProducts = unstable_cache(
       ),
       select: relatedProductSelect,
     })
+    const queryFinishedAt = shouldLogQueryPerf ? performance.now() : 0
 
     const excludedIDSet = new Set(
       excludedIDsCsv
@@ -1218,7 +1244,7 @@ const getCategoryRelatedProducts = unstable_cache(
         .filter(Boolean),
     )
 
-    return sortRelatedCandidates(
+    const products = sortRelatedCandidates(
       result.docs.filter(
         (candidate) => !excludedIDSet.has(String(candidate.id)),
       ),
@@ -1229,10 +1255,22 @@ const getCategoryRelatedProducts = unstable_cache(
       'category-related',
       limit,
     ).map(toCachedRelatedProduct)
+
+    if (shouldLogQueryPerf) {
+      console.info('[PRODUCT RECOMMENDATION QUERY PERF]', JSON.stringify({
+        slug: productSlug,
+        group: excludeSameBrand ? 'other-brand' : 'category-fallback',
+        candidates: result.docs.length,
+        payloadFindMs: Math.round(queryFinishedAt - queryStartedAt),
+        rankMs: Math.round(performance.now() - queryFinishedAt),
+      }))
+    }
+
+    return products
   },
   ['mfparis-category-related-products-v2'],
   {
-    revalidate: PRODUCT_REVALIDATE_SECONDS,
+    revalidate: RECOMMENDATION_REVALIDATE_SECONDS,
     tags: [
       PRODUCTS_CACHE_TAG,
       BRANDS_CACHE_TAG,
@@ -1264,6 +1302,7 @@ async function loadSameBrandRelatedProducts(
 
   return getSameBrandProducts(
     product.id,
+    product.slug,
     brandID,
     categoryIDsCsv,
     getProductAttributeSignaturesCsv(product),
@@ -1298,6 +1337,7 @@ async function loadCategoryRelatedProducts(
 
   const fallbackProducts = await getCategoryRelatedProducts(
     product.id,
+    product.slug,
     brandID,
     categoryIDsCsv,
     getProductAttributeSignaturesCsv(product),
@@ -1346,6 +1386,7 @@ async function loadProductRecommendationGroups(
     productTimer.measure('otherBrandRecommendations', () =>
       getCategoryRelatedProducts(
         product.id,
+        product.slug,
         brandID,
         categoryIDsCsv,
         getProductAttributeSignaturesCsv(product),
