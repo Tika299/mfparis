@@ -46,6 +46,7 @@ import { CategoryFamilyNav } from '@/components/CategoryFamilyNav'
 import { cache, Suspense } from 'react'
 import type { ComponentProps } from 'react'
 import { getCachedCategoryTree } from '@/data/getCachedCategoryTree'
+import { createCategoryRenderTimer } from '@/lib/performance/categoryRenderTimer'
 import {
   buildIndexableFacetPath,
   getConfiguredIndexableFacet,
@@ -243,9 +244,14 @@ function getLandingFaqItems(value: unknown): { question: string; answer: string 
 }
 
 const getCategoryBySlug = cache(async (slug: string) => {
+  const shouldLogQueryPerf =
+    process.env.DEBUG_CATEGORY_PERF === 'true' &&
+    process.env.DEBUG_CATEGORY_PERF_SLUG === slug
+  const startedAt = shouldLogQueryPerf ? performance.now() : 0
   const payload = await getPayload({
     config: configPromise,
   })
+  const payloadReadyAt = shouldLogQueryPerf ? performance.now() : 0
 
   const categoryRes = await payload.find({
     collection: 'categories',
@@ -258,6 +264,15 @@ const getCategoryBySlug = cache(async (slug: string) => {
     pagination: false,
     depth: 2,
   })
+
+  if (shouldLogQueryPerf) {
+    console.info('[CATEGORY QUERY PERF]', JSON.stringify({
+      slug,
+      payloadInitMs: Math.round(payloadReadyAt - startedAt),
+      payloadFindMs: Math.round(performance.now() - payloadReadyAt),
+      found: categoryRes.docs.length > 0,
+    }))
+  }
 
   return categoryRes.docs[0] ?? null
 })
@@ -684,6 +699,7 @@ export default async function CategoryPage({
   searchParams,
 }: CategoryPageProps) {
   const { slug, facet } = await params
+  const categoryTimer = createCategoryRenderTimer(slug)
   const rawSearchParams = await searchParams
   const prettyFacetSlug = normalizePrettyFacet(facet)
 
@@ -691,7 +707,10 @@ export default async function CategoryPage({
     notFound()
   }
 
-  const currentCategory = await getCategoryBySlug(slug)
+  const currentCategory = await categoryTimer.measure(
+    'category',
+    () => getCategoryBySlug(slug),
+  )
 
   if (!currentCategory) {
     notFound()
@@ -702,7 +721,10 @@ export default async function CategoryPage({
     rawSearchParams,
   )
   const indexableFacet = requestedFacetPath
-    ? await getIndexableFacetByPath(currentCategory, requestedFacetPath)
+    ? await categoryTimer.measure(
+      'indexableFacet',
+      () => getIndexableFacetByPath(currentCategory, requestedFacetPath),
+    )
     : null
 
   if (facet && !indexableFacet) {
@@ -734,14 +756,18 @@ export default async function CategoryPage({
   const maximumPrice = normalizePrice(max)
   const sort = normalizeSort(requestedSort)
 
-  const payload = await getPayload({
-    config: configPromise,
-  })
+  const payload = await categoryTimer.measure(
+    'payloadInit',
+    () => getPayload({ config: configPromise }),
+  )
 
   /*
    * Bước 1: Tìm category hiện tại bằng slug.
   */
-  const allCategoriesRes = await getCachedCategoryTree()
+  const allCategoriesRes = await categoryTimer.measure(
+    'categoryTree',
+    () => getCachedCategoryTree(),
+  )
   const facetConfig = indexableFacet
     ? getIndexableFacetConfig(currentCategory, indexableFacet.queryKey, indexableFacet.slug)
     : null
@@ -816,16 +842,21 @@ export default async function CategoryPage({
     and: andConditions,
   }
 
-  const filterOptionsPromise = getProductFilterOptions(
-    [...new Set(categoryScopeIDs.map(String))].sort(),
-    'categories',
+  const filterOptionsPromise = categoryTimer.measure(
+    'filterOptions',
+    () => getProductFilterOptions(
+      [...new Set(categoryScopeIDs.map(String))].sort(),
+      'categories',
+    ),
   )
 
   // Prevent an unhandled rejection while products are pending.
   // The original promise still propagates errors to the consumer.
-  void filterOptionsPromise.catch(() => { })
+  void filterOptionsPromise
+    .then(() => categoryTimer.logFilterOptions())
+    .catch(() => { })
 
-  const productsRes = await payload.find({
+  const productsRes = await categoryTimer.measure('products', () => payload.find({
     collection: 'products',
     where: whereQueries,
     sort,
@@ -858,7 +889,7 @@ export default async function CategoryPage({
       createdAt: true,
       displayLocation: true,
     },
-  })
+  }))
 
   const totalPages =
     productsRes.totalPages || 1
@@ -1022,6 +1053,8 @@ export default async function CategoryPage({
       ) <= 2
     )
   })
+
+  categoryTimer.logProducts(productsRes.docs.length, totalDocs)
 
   /*
    * Route context được dùng chung cho cả 3 phiên bản
