@@ -1,5 +1,6 @@
 import Image from 'next/image'
 import Link from 'next/link'
+import { Suspense } from 'react'
 import {
   Gift,
   MapPin,
@@ -15,6 +16,7 @@ import { MobileMenu } from '../MobileMenu'
 import { getHeaderSearchBrands } from '@/data/getHeaderSearchBrands'
 import { getSiteSettings } from '@/data/getSiteSettings'
 import { HeaderHeightSync } from './HeaderHeightSync'
+import { RouteLoadingIndicator } from '@/components/RouteLoadingIndicator'
 
 type HeaderNavLink = {
   id: string
@@ -367,6 +369,9 @@ export const Header = async () => {
           />
         </div>
       </div>
+      <Suspense fallback={null}>
+        <RouteLoadingIndicator />
+      </Suspense>
     </header>
   )
 }
