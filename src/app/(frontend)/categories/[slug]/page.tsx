@@ -7,6 +7,7 @@ import configPromise from '@payload-config'
 
 import Link from 'next/link'
 import { notFound, permanentRedirect } from 'next/navigation'
+import { unstable_cache } from 'next/cache'
 import '@/styles/prose.css'
 import { ProductCard } from '@/components/ProductCard'
 import { JsonLd } from '@/components/JsonLd'
@@ -244,37 +245,39 @@ function getLandingFaqItems(value: unknown): { question: string; answer: string 
 }
 
 const getCategoryBySlug = cache(async (slug: string) => {
-  const shouldLogQueryPerf =
-    process.env.DEBUG_CATEGORY_PERF === 'true' &&
-    process.env.DEBUG_CATEGORY_PERF_SLUG === slug
-  const startedAt = shouldLogQueryPerf ? performance.now() : 0
-  const payload = await getPayload({
-    config: configPromise,
-  })
-  const payloadReadyAt = shouldLogQueryPerf ? performance.now() : 0
+  const cachedQuery = unstable_cache(
+    async () => {
+      const shouldLogQueryPerf =
+        process.env.DEBUG_CATEGORY_PERF === 'true' &&
+        process.env.DEBUG_CATEGORY_PERF_SLUG === slug
+      const startedAt = shouldLogQueryPerf ? performance.now() : 0
+      const payload = await getPayload({ config: configPromise })
+      const payloadReadyAt = shouldLogQueryPerf ? performance.now() : 0
 
-  const categoryRes = await payload.find({
-    collection: 'categories',
-    where: {
-      slug: {
-        equals: slug,
-      },
+      const categoryRes = await payload.find({
+        collection: 'categories',
+        where: { slug: { equals: slug } },
+        limit: 1,
+        pagination: false,
+        depth: 2,
+      })
+
+      if (shouldLogQueryPerf) {
+        console.info('[CATEGORY QUERY PERF]', JSON.stringify({
+          slug,
+          payloadInitMs: Math.round(payloadReadyAt - startedAt),
+          payloadFindMs: Math.round(performance.now() - payloadReadyAt),
+          found: categoryRes.docs.length > 0,
+        }))
+      }
+
+      return categoryRes.docs[0] ?? null
     },
-    limit: 1,
-    pagination: false,
-    depth: 2,
-  })
+    ['mfparis-category-detail-v1', slug],
+    { revalidate: 300, tags: ['categories'] },
+  )
 
-  if (shouldLogQueryPerf) {
-    console.info('[CATEGORY QUERY PERF]', JSON.stringify({
-      slug,
-      payloadInitMs: Math.round(payloadReadyAt - startedAt),
-      payloadFindMs: Math.round(performance.now() - payloadReadyAt),
-      found: categoryRes.docs.length > 0,
-    }))
-  }
-
-  return categoryRes.docs[0] ?? null
+  return cachedQuery()
 })
 
 const getIndexableFacetByPath = cache(async (
@@ -856,7 +859,7 @@ export default async function CategoryPage({
     .then(() => categoryTimer.logFilterOptions())
     .catch(() => { })
 
-  const productsRes = await categoryTimer.measure('products', () => payload.find({
+  const loadProducts = () => payload.find({
     collection: 'products',
     where: whereQueries,
     sort,
@@ -889,7 +892,29 @@ export default async function CategoryPage({
       createdAt: true,
       displayLocation: true,
     },
-  }))
+  })
+  const canCacheProducts =
+    !facet &&
+    Object.keys(rawSearchParams).length === 0 &&
+    currentPage === 1 &&
+    sort === DEFAULT_SORT
+  const productsRes = await categoryTimer.measure('products', () => {
+    if (!canCacheProducts) {
+      return loadProducts()
+    }
+
+    const cachedQuery = unstable_cache(
+      loadProducts,
+      [
+        'mfparis-category-first-page-products-v1',
+        slug,
+        JSON.stringify(whereQueries),
+      ],
+      { revalidate: 60, tags: ['products', 'categories'] },
+    )
+
+    return cachedQuery()
+  })
 
   const totalPages =
     productsRes.totalPages || 1
