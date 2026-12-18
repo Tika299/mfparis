@@ -1,5 +1,6 @@
 import type { Payload } from 'payload'
 import { getPayload } from 'payload'
+import { unstable_cache } from 'next/cache'
 import configPromise from '@payload-config'
 import { getSiteSettings } from '@/data/getSiteSettings'
 import { loadActiveInternalLinkRules } from './loadRules'
@@ -9,6 +10,15 @@ import type {
     ApplyInternalLinksResult,
     InternalLinkScope,
 } from './types'
+
+// Cache the rendered content so repeated page requests do not rescan all text nodes.
+// The existing Payload hooks invalidate both tags after relevant edits.
+const getCachedLinkedContent = unstable_cache(
+    async (input: ApplyInternalLinksInput): Promise<ApplyInternalLinksResult> =>
+        applyInternalLinksToHtml(input),
+    ['mfparis-rendered-internal-links-v1'],
+    { revalidate: 300, tags: ['internal-link-rules', 'site-settings'] },
+)
 
 type ApplyForRenderInput = {
     html: unknown
@@ -31,35 +41,37 @@ export async function applyInternalLinksForRender({
     payload,
     forcePreview,
 }: ApplyForRenderInput): Promise<ApplyInternalLinksResult> {
-    const resolvedPayload =
-        payload ||
-        (await getPayload({
-            config: configPromise,
-        }))
-
     const startedAt = performance.now()
+    const settings = await getSiteSettings()
+    const isDisabled = Boolean(
+        disabled ||
+        settings.internalLinking?.enabled !== true ||
+        (settings.internalLinking?.previewOnly === true && !forcePreview),
+    )
 
-    const [settings, rules] = await Promise.all([
-        getSiteSettings(),
-        loadActiveInternalLinkRules(resolvedPayload),
-    ])
+    const rules = isDisabled
+        ? []
+        : await loadActiveInternalLinkRules(
+            payload || (await getPayload({ config: configPromise })),
+        )
 
     const loadedAt = performance.now()
 
-    const result = applyInternalLinksToHtml({
+    const input: ApplyInternalLinksInput = {
         collectDiagnostics: forcePreview === true,
         html,
         currentUrl,
         scope,
         rules,
         settings: settings.internalLinking,
-        disabled:
-            disabled ||
-            settings.internalLinking?.enabled !== true ||
-            (settings.internalLinking?.previewOnly === true && !forcePreview),
+        disabled: isDisabled,
         maxLinksOverride,
         excludeKeywords,
-    } satisfies ApplyInternalLinksInput)
+    }
+    // Previews may include unsaved HTML and diagnostics; keep them out of the shared cache.
+    const result = isDisabled || forcePreview === true
+        ? applyInternalLinksToHtml(input)
+        : await getCachedLinkedContent(input)
 
     const finishedAt = performance.now()
 
